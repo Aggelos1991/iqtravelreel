@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="el">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>iQtravel — Motion Reel</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500&display=swap&subset=greek,latin" rel="stylesheet"/>
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; background: #050a1e; overflow: hidden; }
+    * { box-sizing: border-box; }
+  </style>
+</head>
+<body>
+  <div id="root" style="position:absolute; inset:0;"></div>
+
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+  <script type="text/babel" src="animations.jsx"></script>
+  <script type="text/babel" src="tweaks-panel.jsx"></script>
+  <script type="text/babel" src="scenes/shared.jsx"></script>
+  <script type="text/babel" src="scenes/scene1-logo.jsx"></script>
+  <script type="text/babel" src="scenes/scene2-transport.jsx"></script>
+  <script type="text/babel" src="scenes/scene3-phone.jsx"></script>
+  <script type="text/babel" src="scenes/scene4-cta.jsx"></script>
+
+  <script type="text/babel">
+    const { useTweaks, TweaksPanel, TweakSection, TweakToggle, TweakSelect } = window;
+
+    const SCENES = [
+      { name: 'Logo Reveal',      Comp: Scene1Logo,      start: 0.0,  end: 6.0  },
+      { name: 'Multi-Transport',  Comp: Scene2Transport, start: 6.0,  end: 13.0 },
+      { name: 'App Demo',         Comp: Scene3Phone,     start: 13.0, end: 19.0 },
+      { name: 'Download',         Comp: Scene4CTA,       start: 19.0, end: 35.0 },
+    ];
+
+    // Format presets — content stays 1080x1920; outer Stage adapts.
+    const FORMATS = {
+      'reels': { w: 1080, h: 1920, label: '9:16 (Reels/Shorts/TikTok)' },
+      'square': { w: 1080, h: 1080, label: '1:1 (FB/IG Feed)' },
+      'wide':  { w: 1920, h: 1080, label: '16:9 (YouTube/FB)' },
+    };
+
+    // Background music — uses an HTMLAudioElement (autoplay policy: starts on first user gesture)
+    function MusicSync({ muted }) {
+      const { time, playing } = useTimeline();
+      const audioRef = React.useRef(null);
+      const wasPlayingRef = React.useRef(false);
+      const lastTimeRef = React.useRef(time);
+      const playingRef = React.useRef(playing);
+      const mutedRef = React.useRef(muted);
+
+      React.useEffect(() => { playingRef.current = playing; }, [playing]);
+      React.useEffect(() => { mutedRef.current = muted; }, [muted]);
+
+      React.useEffect(() => {
+        const a = new Audio('assets/music.mp3');
+        a.loop = true;
+        a.volume = 0.55;
+        a.preload = 'auto';
+        audioRef.current = a;
+
+        // Retry playback on first user gesture (autoplay policy)
+        const tryPlay = () => {
+          if (playingRef.current && !mutedRef.current) {
+            a.play().catch(() => {});
+          }
+        };
+        const onGesture = () => { tryPlay(); };
+        window.addEventListener('pointerdown', onGesture);
+        window.addEventListener('keydown', onGesture);
+
+        // Try once immediately too (in case browser allows)
+        tryPlay();
+
+        return () => {
+          window.removeEventListener('pointerdown', onGesture);
+          window.removeEventListener('keydown', onGesture);
+          try { a.pause(); } catch (e) {}
+        };
+      }, []);
+
+      React.useEffect(() => {
+        const a = audioRef.current; if (!a) return;
+        a.muted = !!muted;
+        if (!muted && playingRef.current) a.play().catch(() => {});
+      }, [muted]);
+
+      React.useEffect(() => {
+        const a = audioRef.current; if (!a) return;
+        try {
+          if (playing && !wasPlayingRef.current) {
+            a.play().catch(() => {});
+          } else if (!playing && wasPlayingRef.current) {
+            a.pause();
+          }
+        } catch (e) {}
+        wasPlayingRef.current = playing;
+      }, [playing]);
+
+      React.useEffect(() => {
+        const a = audioRef.current; if (!a || !playing) { lastTimeRef.current = time; return; }
+        const dt = time - lastTimeRef.current;
+        if (dt < -0.5 || dt > 2.0) {
+          try { a.currentTime = Math.max(0, time % (a.duration || 25)); } catch (e) {}
+        }
+        lastTimeRef.current = time;
+      }, [time, playing]);
+
+      return null;
+    }
+
+    function CrossfadeBetweenScenes() {
+      const t = useTime();
+      const flashes = SCENES.slice(1).map(s => s.start);
+      let op = 0;
+      for (const f of flashes) {
+        const d = Math.abs(t - f);
+        if (d < 0.18) op = Math.max(op, (1 - d / 0.18) * 0.85);
+      }
+      if (op <= 0) return null;
+      return (
+        <div style={{
+          position: 'absolute', inset: 0,
+          background: `radial-gradient(ellipse 80% 60% at 50% 50%, rgba(255,255,255,${op}) 0%, rgba(255,255,255,${op * 0.4}) 30%, transparent 70%)`,
+          pointerEvents: 'none', zIndex: 100, mixBlendMode: 'screen',
+        }}/>
+      );
+    }
+
+    function ScreenLabelTicker() {
+      const t = useTime();
+      const sec = Math.floor(t);
+      React.useEffect(() => {
+        const root = document.getElementById('video-root');
+        if (!root) return;
+        const sceneIdx = SCENES.findIndex(s => t >= s.start && t < s.end);
+        const sceneName = sceneIdx >= 0 ? SCENES[sceneIdx].name : 'end';
+        root.setAttribute('data-screen-label', `${String(sec).padStart(2, '0')}s · ${sceneName}`);
+      }, [sec]);
+      return null;
+    }
+
+    function App() {
+      const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+        "showGreeceBanner": true,
+        "muteMusic": false,
+        "format": "wide"
+      }/*EDITMODE-END*/;
+      const [tweaks, setTweak] = useTweaks(TWEAK_DEFAULTS);
+      const fmt = FORMATS[tweaks.format] || FORMATS.reels;
+
+      return (
+        <div id="video-root" data-screen-label="00s · start" style={{ position: 'absolute', inset: 0 }}>
+          <Stage key={tweaks.format} width={fmt.w} height={fmt.h} duration={35} background="#050a1e" persistKey="iqtravel">
+            <ScreenLabelTicker/>
+            <MusicSync muted={tweaks.muteMusic}/>
+            <FormatLayout format={tweaks.format}>
+              {SCENES.map((s, i) => (
+                <s.Comp key={i} start={s.start} end={s.end}/>
+              ))}
+              <CrossfadeBetweenScenes/>
+              <GreeceBanner visible={tweaks.showGreeceBanner}/>
+            </FormatLayout>
+          </Stage>
+          <TweaksPanel>
+            <TweakSection title="Format">
+              <TweakSelect label="Aspect ratio" value={tweaks.format}
+                options={[
+                  { value: 'reels',  label: '9:16 — Reels/Shorts/TikTok' },
+                  { value: 'square', label: '1:1 — FB/IG Feed' },
+                  { value: 'wide',   label: '16:9 — YouTube/FB' },
+                ]}
+                onChange={(v) => setTweak('format', v)}/>
+            </TweakSection>
+            <TweakSection title="Audio">
+              <TweakToggle label="Mute background music" value={tweaks.muteMusic}
+                onChange={(v) => setTweak('muteMusic', v)}/>
+            </TweakSection>
+            <TweakSection title="Overlays">
+              <TweakToggle label="Greece 2.0 / EU banner" value={tweaks.showGreeceBanner}
+                onChange={(v) => setTweak('showGreeceBanner', v)}/>
+            </TweakSection>
+          </TweaksPanel>
+        </div>
+      );
+    }
+
+    // Wraps the 1080x1920 content and rescales it to fit the active format.
+    // For square (1080x1080), we crop vertically by scaling the content down
+    // so the most important center area stays in frame.
+    // For wide (1920x1080), we scale content to fit height and add cinematic side padding.
+    function FormatLayout({ format, children }) {
+      if (format === 'reels') {
+        return <>{children}</>;
+      }
+      if (format === 'square') {
+        // Show middle ~1080 of the 1920-tall content. Scale by 1080/1920 = 0.5625? No —
+        // we WANT the content to fill 1080x1080. The content is designed for 1080 wide,
+        // so widthwise it fits. Heightwise we crop top/bottom. Use overflow:hidden on parent.
+        // Translate content up so center (~960) lands at center of 540.
+        const ty = 540 - 960; // -420
+        return (
+          <div style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
+            <div style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 1920,
+              transform: `translateY(${ty}px)` }}>
+              {children}
+            </div>
+          </div>
+        );
+      }
+      if (format === 'wide') {
+        // Stage is 1920x1080. Scale 1080-wide content to ~1080 tall? Actually we want to FIT
+        // the 1080x1920 content into 1920x1080 — we scale by 1080/1920 = 0.5625 so it's 607.5
+        // wide, then center. Side panels show cinematic backdrop.
+        const scale = 1080 / 1920; // 0.5625
+        const contentW = 1080 * scale; // 607.5
+        const contentH = 1920 * scale; // 1080
+        const offsetX = (1920 - contentW) / 2; // 656.25
+        return (
+          <div style={{ position: 'absolute', inset: 0, overflow: 'hidden',
+            background: 'linear-gradient(135deg, #050a1e, #0A1430 50%, #050a1e)' }}>
+            {/* Side panels — subtle radial glow */}
+            <div style={{ position: 'absolute', left: 0, top: 0, width: 1920, height: 1080,
+              background: 'radial-gradient(ellipse 60% 40% at 50% 50%, rgba(54,214,232,0.08), transparent 70%)' }}/>
+            <div style={{ position: 'absolute', left: offsetX, top: 0,
+              width: 1080, height: 1920,
+              transform: `scale(${scale})`, transformOrigin: 'top left' }}>
+              {children}
+            </div>
+          </div>
+        );
+      }
+      return <>{children}</>;
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App/>);
+  </script>
+</body>
+</html>
